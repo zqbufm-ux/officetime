@@ -1,9 +1,413 @@
-<!-- ... existing code ... -->
-        // App State (Includes localStorage fallback when Firestore permissions are restricted)
-        const LOCAL_STORAGE_KEY = 'flexitrack_9h_entries_v1';
-        const LOCAL_STATE_KEY = 'flexitrack_9h_session_v1';
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FlexiTrack 9H - Cloud Work & Time Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+        }
+        /* Custom subtle scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-indigo-100 selection:text-indigo-900">
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 flex items-center justify-center transition-opacity">
+        <div class="bg-white rounded-2xl p-6 shadow-xl flex flex-col items-center gap-3 max-w-xs w-full mx-4">
+            <div class="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
+            <p class="text-sm font-semibold text-slate-800">Connecting to Cloud Storage...</p>
+            <p class="text-xs text-slate-500 text-center">Restoring your workspace and last session</p>
+        </div>
+    </div>
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- Top Navigation & Cloud Auth Header -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+            <!-- Brand & 9H Goal Badge -->
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-600 flex items-center justify-center text-white shadow-md shadow-indigo-200">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="9"></circle>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 7v5l3 3"></path>
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-lg sm:text-xl font-bold tracking-tight text-slate-900">FlexiTrack <span class="text-indigo-600">9H</span></h1>
+                        <span class="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            Flexible 09:00h Goal
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-500">Any shift timing • Only 9 hours completion matters</p>
+                </div>
+            </div>
+
+            <!-- Cloud Status & Google Login / Cloud Sync Key Controls -->
+            <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+                <!-- Live Cloud Sync Status Pill -->
+                <div id="sync-status-pill" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <span id="sync-dot" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span id="sync-text">Cloud Connected</span>
+                </div>
+
+                <!-- Cloud Sync Key Button (Works across all browsers & preview frames) -->
+                <button id="btn-cloud-key" type="button" class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 transition active:scale-95" title="Link Email or Cloud Sync ID to access data anywhere">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
+                    </svg>
+                    <span id="cloud-key-label">Cloud Sync ID</span>
+                </button>
+
+                <!-- Google Sign-In Button -->
+                <button id="btn-google-login" type="button" class="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 shadow-sm transition active:scale-95">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24">
+                        <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
+                        <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.7-.2-2.5H12v4.8h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.8z"/>
+                        <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.8z"/>
+                        <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 21.1 7.4 24 12 24z"/>
+                    </svg>
+                    <span>Sign in with Google</span>
+                </button>
+
+                <!-- Signed-in Google Profile Pill -->
+                <div id="user-profile-box" class="hidden flex items-center gap-2 bg-slate-100 pl-2 pr-3 py-1 rounded-xl border border-slate-200">
+                    <img id="user-avatar" src="https://placehold.co/32x32/4f46e5/ffffff?text=U" onerror="this.src='https://placehold.co/32x32/4f46e5/ffffff?text=U'" alt="User" class="w-7 h-7 rounded-full object-cover border border-white shadow-sm">
+                    <div class="hidden md:block text-left">
+                        <p id="user-name" class="text-xs font-semibold text-slate-800 leading-tight">Google User</p>
+                        <p id="user-email" class="text-[10px] text-slate-500 leading-tight">Cloud Synced</p>
+                    </div>
+                    <button id="btn-logout" type="button" class="ml-1 text-xs font-medium text-rose-600 hover:text-rose-700 px-2 py-1 rounded-lg hover:bg-rose-50 transition" title="Sign Out">
+                        Logout
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Cloud Banner showing current Cloud Workspace -->
+    <div id="cloud-info-banner" class="bg-indigo-600 text-white px-4 py-2 text-xs sm:text-sm">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+                <svg class="w-4 h-4 shrink-0 text-indigo-200" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"></path>
+                </svg>
+                <span id="cloud-banner-text">Cloud Storage Active: Your logs & last session are saved automatically. Click <strong>Cloud Sync ID</strong> or <strong>Sign in with Google</strong> to sync across devices.</span>
+            </div>
+            <button id="btn-banner-link" type="button" class="underline font-semibold hover:text-indigo-100 whitespace-nowrap">
+                Set Cloud Sync ID / Email &rarr;
+            </button>
+        </div>
+    </div>
+
+    <!-- Main Workspace Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- Top KPI Summary Cards -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Total Logged Days</span>
+                    <span class="p-2 rounded-xl bg-blue-50 text-blue-600">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                    </span>
+                </div>
+                <p id="stat-total-days" class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">0</p>
+                <p class="text-xs text-slate-500 mt-1">All entries synced to your profile</p>
+            </div>
+
+            <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">09H Goal Completed</span>
+                    <span class="p-2 rounded-xl bg-emerald-50 text-emerald-600">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                    </span>
+                </div>
+                <p id="stat-goal-met" class="text-2xl sm:text-3xl font-extrabold text-emerald-600 mt-2">0</p>
+                <p class="text-xs text-slate-500 mt-1">Days with &ge; 09:00 hours worked</p>
+            </div>
+
+            <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Early Leave (&lt; 09H)</span>
+                    <span class="p-2 rounded-xl bg-amber-50 text-amber-600">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    </span>
+                </div>
+                <p id="stat-early-leave" class="text-2xl sm:text-3xl font-extrabold text-amber-600 mt-2">0</p>
+                <p class="text-xs text-slate-500 mt-1">Short of 09:00 hours target</p>
+            </div>
+
+            <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Total Hours & Edits</span>
+                    <span class="p-2 rounded-xl bg-purple-50 text-purple-600">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                    </span>
+                </div>
+                <div class="flex items-baseline gap-2 mt-2">
+                    <p id="stat-total-hours" class="text-2xl sm:text-3xl font-extrabold text-slate-900">0h 0m</p>
+                    <span id="stat-total-edits" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-purple-100 text-purple-700">0 edits</span>
+                </div>
+                <p class="text-xs text-slate-500 mt-1">Cumulative net work duration</p>
+            </div>
+        </section>
+
+        <!-- Main Grid: Entry Form (Left) + Logs History (Right) -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+            <!-- Left Column: Log / Edit Work Entry Form -->
+            <section class="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div id="form-header" class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                    <div>
+                        <h2 id="form-title" class="text-base font-bold text-slate-900">Log Daily Work Hours</h2>
+                        <p id="form-subtitle" class="text-xs text-slate-500">Flexible shift: Complete 09:00 hrs from any check-in</p>
+                    </div>
+                    <span id="edit-mode-badge" class="hidden px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                        Editing Mode
+                    </span>
+                </div>
+
+                <form id="work-entry-form" class="p-6 space-y-4">
+                    <input type="hidden" id="entry-id" value="">
+
+                    <!-- Date & Break Input -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label for="entry-date" class="block text-xs font-semibold text-slate-700 mb-1">Work Date</label>
+                            <input type="date" id="entry-date" required class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                        </div>
+                        <div>
+                            <label for="entry-break" class="block text-xs font-semibold text-slate-700 mb-1">Break Duration (mins)</label>
+                            <input type="number" id="entry-break" min="0" max="300" value="0" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                        </div>
+                    </div>
+
+                    <!-- Check-In & Check-Out Time -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <div class="flex items-center justify-between mb-1">
+                                <label for="entry-checkin" class="text-xs font-semibold text-slate-700">Check-In Time</label>
+                                <button type="button" id="btn-now-checkin" class="text-[11px] font-semibold text-indigo-600 hover:underline">Set Now</button>
+                            </div>
+                            <input type="time" id="entry-checkin" required value="09:30" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                        </div>
+                        <div>
+                            <div class="flex items-center justify-between mb-1">
+                                <label for="entry-checkout" class="text-xs font-semibold text-slate-700">Check-Out Time</label>
+                                <button type="button" id="btn-now-checkout" class="text-[11px] font-semibold text-indigo-600 hover:underline">Set Now</button>
+                            </div>
+                            <input type="time" id="entry-checkout" required value="18:30" class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500">
+                        </div>
+                    </div>
+
+                    <!-- Live 09-Hour Goal Calculator Card -->
+                    <div id="live-calculator-box" class="rounded-xl p-4 bg-slate-50 border border-slate-200 space-y-2.5">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-semibold text-slate-600">Target Check-Out for 09:00h:</span>
+                            <span id="calc-target-checkout" class="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-indigo-100 text-indigo-800">06:30 PM</span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-semibold text-slate-600">Net Worked Duration:</span>
+                            <span id="calc-worked-duration" class="text-sm font-extrabold text-slate-900">09h 00m</span>
+                        </div>
+                        <!-- Progress bar toward 540 mins (9 hours) -->
+                        <div class="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
+                            <div id="calc-progress-bar" class="bg-emerald-500 h-2 rounded-full transition-all duration-300" style="width: 100%"></div>
+                        </div>
+                        <div id="calc-status-banner" class="flex items-center gap-2 text-xs font-semibold text-emerald-700 pt-0.5">
+                            <span>&#10003; 09:00 Hours Goal Completed! No Early Leave.</span>
+                        </div>
+                    </div>
+
+                    <!-- Work Notes / Task Summary -->
+                    <div>
+                        <label for="entry-notes" class="block text-xs font-semibold text-slate-700 mb-1">Work Notes / Tasks (Optional)</label>
+                        <textarea id="entry-notes" rows="2" placeholder="What did you work on today?" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"></textarea>
+                    </div>
+
+                    <!-- Form Action Buttons -->
+                    <div class="flex items-center gap-3 pt-2">
+                        <button type="submit" id="btn-save-entry" class="flex-1 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 px-4 rounded-xl shadow-md shadow-indigo-200 transition active:scale-95 flex items-center justify-center gap-2 text-sm">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                            <span id="btn-save-text">Save Work Entry</span>
+                        </button>
+                        <button type="button" id="btn-cancel-edit" class="hidden px-4 py-3 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold text-sm transition">
+                            Cancel
+                        </button>
+                    </div>
+                </form>
+            </section>
+
+            <!-- Right Column: Saved Entries & Edit History -->
+            <section class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <!-- Filter Tabs & Search Header -->
+                <div class="p-4 sm:px-6 bg-slate-50 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div class="flex items-center gap-1.5 bg-slate-200/70 p-1 rounded-xl self-start">
+                        <button type="button" data-tab="all" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition">
+                            All Logs
+                        </button>
+                        <button type="button" data-tab="goal-met" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">
+                            09H Completed
+                        </button>
+                        <button type="button" data-tab="early" class="tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">
+                            Early Leave
+                        </button>
+                    </div>
+
+                    <!-- Search Input -->
+                    <div class="relative w-full sm:w-56">
+                        <input type="text" id="search-logs" placeholder="Search date or notes..." class="w-full rounded-xl border border-slate-300 pl-8 pr-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                        <svg class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+                    </div>
+                </div>
+
+                <!-- Entries List Container -->
+                <div id="logs-list-container" class="divide-y divide-slate-100 max-h-[640px] overflow-y-auto">
+                    <div class="p-10 text-center text-slate-400 text-sm">
+                        No work logs recorded yet. Add your first 09-hour shift on the left!
+                    </div>
+                </div>
+            </section>
+        </div>
+    </main>
+
+    <!-- Cloud Sync ID Modal (Allows linking an email or custom Sync Key for instant cross-device cloud storage) -->
+    <div id="cloud-key-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"/></svg>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-bold text-slate-900">Cloud Storage Sync ID</h3>
+                        <p class="text-xs text-slate-500">Access your data from any browser or device</p>
+                    </div>
+                </div>
+                <button type="button" id="btn-close-cloud-modal" class="text-slate-400 hover:text-slate-600 p-1">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <p class="text-xs text-slate-600 leading-relaxed">
+                Enter your <strong>Email Address</strong> or a personal <strong>Cloud Sync ID</strong> (e.g., <code class="bg-slate-100 px-1.5 py-0.5 rounded text-indigo-700">rahul@gmail.com</code>). Whenever you enter the same ID on another device, your entries and last session will load automatically!
+            </p>
+
+            <div class="space-y-2">
+                <label for="input-cloud-sync-id" class="block text-xs font-semibold text-slate-700">Your Email or Cloud Sync ID</label>
+                <div class="flex gap-2">
+                    <input type="text" id="input-cloud-sync-id" placeholder="e.g., yourname@gmail.com" class="flex-1 rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                    <button type="button" id="btn-copy-cloud-id" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition" title="Copy ID">
+                        Copy
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-2">
+                <button type="button" id="btn-cancel-cloud-modal" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50">Cancel</button>
+                <button type="button" id="btn-connect-cloud-id" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 shadow-sm">Connect & Sync Cloud</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Confirmation Modal (No browser confirm/alert used) -->
+    <div id="delete-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-4">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center shrink-0">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                </div>
+                <div>
+                    <h3 class="text-base font-bold text-slate-900">Delete Work Entry?</h3>
+                    <p class="text-xs text-slate-500">This action will permanently remove the log from Cloud storage.</p>
+                </div>
+            </div>
+            <div class="flex items-center justify-end gap-2 pt-2">
+                <button type="button" id="btn-cancel-delete" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold hover:bg-slate-50">Cancel</button>
+                <button type="button" id="btn-confirm-delete" class="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700">Delete Entry</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Firebase SDK & Application Logic -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import {
+            getAuth,
+            signInAnonymously,
+            signInWithCustomToken,
+            GoogleAuthProvider,
+            signInWithPopup,
+            signInWithRedirect,
+            getRedirectResult,
+            signOut,
+            onAuthStateChanged
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import {
+            getFirestore,
+            doc,
+            getDoc,
+            setDoc,
+            addDoc,
+            updateDoc,
+            deleteDoc,
+            onSnapshot,
+            collection,
+            serverTimestamp
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Constants
+        const GOAL_MINUTES = 9 * 60; // 540 minutes = 09:00 hours strict goal
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'flexitrack-9h-default';
+
+        // Initialize Firebase Safely
+        let app = null;
+        let auth = null;
+        let db = null;
+        let isFirebaseConfigured = false;
+
+        try {
+            if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+                const firebaseConfig = JSON.parse(__firebase_config);
+                app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+                isFirebaseConfigured = true;
+            }
+        } catch (err) {
+            console.warn('Firebase initialization skipped:', err);
+        }
+
+        // Local Storage & Cloud Sync Key State
+        const LOCAL_STORAGE_KEY = 'flexitrack_9h_entries_v2';
+        const LOCAL_STATE_KEY = 'flexitrack_9h_session_v2';
+        const CLOUD_SYNC_ID_KEY = 'flexitrack_9h_cloud_sync_id';
+
         let currentUser = null;
-        let isCloudReady = false;
+        let activeCloudSyncId = localStorage.getItem(CLOUD_SYNC_ID_KEY) || '';
         let firestorePermissionBlocked = false;
         let workEntries = [];
         let localInMemoryEntries = JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEY) || '[]');
@@ -13,15 +417,149 @@
         let entryToDelete = null;
         let unsubscribeLogs = null;
 
+        // DOM Elements
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const syncStatusPill = document.getElementById('sync-status-pill');
+        const syncDot = document.getElementById('sync-dot');
+        const syncText = document.getElementById('sync-text');
+        const btnCloudKey = document.getElementById('btn-cloud-key');
+        const cloudKeyLabel = document.getElementById('cloud-key-label');
+        const btnGoogleLogin = document.getElementById('btn-google-login');
+        const userProfileBox = document.getElementById('user-profile-box');
+        const userAvatarEl = document.getElementById('user-avatar');
+        const userNameEl = document.getElementById('user-name');
+        const userEmailEl = document.getElementById('user-email');
+        const btnLogout = document.getElementById('btn-logout');
+        const cloudBannerText = document.getElementById('cloud-banner-text');
+
+        // Form Elements
+        const workForm = document.getElementById('work-entry-form');
+        const formTitle = document.getElementById('form-title');
+        const formSubtitle = document.getElementById('form-subtitle');
+        const editModeBadge = document.getElementById('edit-mode-badge');
+        const entryIdInput = document.getElementById('entry-id');
+        const dateInput = document.getElementById('entry-date');
+        const breakInput = document.getElementById('entry-break');
+        const checkInInput = document.getElementById('entry-checkin');
+        const checkOutInput = document.getElementById('entry-checkout');
+        const notesInput = document.getElementById('entry-notes');
+        const btnSave = document.getElementById('btn-save-entry');
+        const btnSaveText = document.getElementById('btn-save-text');
+        const btnCancelEdit = document.getElementById('btn-cancel-edit');
+
+        // Live Calculator Elements
+        const calcTargetCheckout = document.getElementById('calc-target-checkout');
+        const calcWorkedDuration = document.getElementById('calc-worked-duration');
+        const calcProgressBar = document.getElementById('calc-progress-bar');
+        const calcStatusBanner = document.getElementById('calc-status-banner');
+
+        // Stats Elements
+        const statTotalDays = document.getElementById('stat-total-days');
+        const statGoalMet = document.getElementById('stat-goal-met');
+        const statEarlyLeave = document.getElementById('stat-early-leave');
+        const statTotalHours = document.getElementById('stat-total-hours');
+        const statTotalEdits = document.getElementById('stat-total-edits');
+
+        // Logs & Filter Elements
+        const logsContainer = document.getElementById('logs-list-container');
+        const searchInput = document.getElementById('search-logs');
+        const tabButtons = document.querySelectorAll('.tab-btn');
+
+        // Initialize Default Date
+        dateInput.value = selectedDate;
+
+        // Sanitize Cloud Sync ID into a valid Firestore document key
+        function normalizeSyncKey(raw) {
+            return raw.trim().toLowerCase().replace(/[^a-z0-9@._-]/g, '_');
+        }
+
         function persistLocalStorage() {
             try {
                 localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(localInMemoryEntries));
-            } catch (e) {
-                console.warn('LocalStorage save warning:', e);
+            } catch (e) {}
+        }
+
+        // Toast Notification Helper
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const styles = {
+                success: 'bg-slate-900 text-white border-slate-700',
+                info: 'bg-indigo-600 text-white border-indigo-500',
+                warning: 'bg-amber-600 text-white border-amber-500',
+                error: 'bg-rose-600 text-white border-rose-500'
+            };
+            toast.className = `pointer-events-auto px-4 py-3 rounded-xl shadow-lg border text-xs font-semibold flex items-center justify-between gap-3 transition-all duration-300 transform translate-y-2 opacity-0 ${styles[type] || styles.success}`;
+            toast.innerHTML = `<span>${message}</span>`;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // Update Cloud Sync Pill & Banner
+        function updateCloudUI() {
+            if (currentUser && !currentUser.isAnonymous) {
+                syncStatusPill.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200';
+                syncDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+                syncText.textContent = 'Google Cloud Synced';
+                cloudBannerText.innerHTML = `Signed in as <strong>${escapeHtml(currentUser.email || currentUser.displayName)}</strong>. All entries & last session are synced to Google Cloud.`;
+            } else if (activeCloudSyncId) {
+                syncStatusPill.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200';
+                syncDot.className = 'w-2 h-2 rounded-full bg-indigo-500 animate-pulse';
+                syncText.textContent = 'Cloud ID Linked';
+                cloudKeyLabel.textContent = activeCloudSyncId.length > 16 ? activeCloudSyncId.slice(0, 14) + '...' : activeCloudSyncId;
+                cloudBannerText.innerHTML = `Cloud Sync ID active: <strong>${escapeHtml(activeCloudSyncId)}</strong>. Use this same ID on any device to load your data & last session.`;
+            } else if (currentUser && db && !firestorePermissionBlocked) {
+                syncStatusPill.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200';
+                syncDot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+                syncText.textContent = 'Cloud Session Active';
+                cloudKeyLabel.textContent = 'Cloud Sync ID';
+                cloudBannerText.innerHTML = `Cloud Storage Active! Click <strong>Cloud Sync ID</strong> to set your email/key so you can open your data from any device.`;
+            } else {
+                syncStatusPill.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200';
+                syncDot.className = 'w-2 h-2 rounded-full bg-blue-500';
+                syncText.textContent = 'Auto-Saved Locally';
+                cloudKeyLabel.textContent = 'Cloud Sync ID';
             }
         }
-<!-- ... existing code ... -->
-        // Save User State (Last Active Tab, Selected Date, Scroll Position) to Cloud & LocalStorage
+
+        // Determine Firestore Collection Path (Supports both Google User UID and Shared Cloud Sync ID)
+        function getEntriesCollectionRef() {
+            if (!db || !currentUser || firestorePermissionBlocked) return null;
+            if (activeCloudSyncId) {
+                const safeKey = normalizeSyncKey(activeCloudSyncId);
+                return collection(db, 'artifacts', appId, 'public', 'data', `sync_${safeKey}_entries`);
+            }
+            return collection(db, 'artifacts', appId, 'users', currentUser.uid, 'entries');
+        }
+
+        function getEntryDocRef(docId) {
+            if (!db || !currentUser || firestorePermissionBlocked) return null;
+            if (activeCloudSyncId) {
+                const safeKey = normalizeSyncKey(activeCloudSyncId);
+                return doc(db, 'artifacts', appId, 'public', 'data', `sync_${safeKey}_entries`, docId);
+            }
+            return doc(db, 'artifacts', appId, 'users', currentUser.uid, 'entries', docId);
+        }
+
+        function getSessionStateDocRef(uidOverride) {
+            if (!db || (!currentUser && !uidOverride) || firestorePermissionBlocked) return null;
+            const uid = uidOverride || currentUser.uid;
+            if (activeCloudSyncId) {
+                const safeKey = normalizeSyncKey(activeCloudSyncId);
+                return doc(db, 'artifacts', appId, 'public', 'data', 'sync_sessions', safeKey);
+            }
+            return doc(db, 'artifacts', appId, 'users', uid, 'state', 'lastSession');
+        }
+
+        // Save User Last Session (Active Tab, Selected Date, Scroll Position)
         async function saveUserLastState() {
             const sessionPayload = {
                 lastActiveTab: activeTab,
@@ -32,9 +570,10 @@
                 localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(sessionPayload));
             } catch (e) {}
 
-            if (!currentUser || !db || firestorePermissionBlocked) return;
+            const stateRef = getSessionStateDocRef();
+            if (!stateRef) return;
+
             try {
-                const stateRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'state', 'lastSession');
                 await setDoc(stateRef, {
                     ...sessionPayload,
                     updatedAt: serverTimestamp()
@@ -42,13 +581,13 @@
             } catch (err) {
                 if (err.code === 'permission-denied') {
                     firestorePermissionBlocked = true;
+                    updateCloudUI();
                 }
             }
         }
 
-        // Restore User Last State upon Login
+        // Restore User Last Session upon Login or Cloud ID Connection
         async function restoreUserLastState(uid) {
-            // First restore from localStorage immediately
             try {
                 const localSaved = JSON.parse(localStorage.getItem(LOCAL_STATE_KEY) || 'null');
                 if (localSaved) {
@@ -60,15 +599,14 @@
                 }
             } catch (e) {}
 
-            if (!db || firestorePermissionBlocked) return;
+            const stateRef = getSessionStateDocRef(uid);
+            if (!stateRef) return;
+
             try {
-                const stateRef = doc(db, 'artifacts', appId, 'users', uid, 'state', 'lastSession');
                 const snap = await getDoc(stateRef);
                 if (snap.exists()) {
                     const data = snap.data();
-                    if (data.lastActiveTab) {
-                        setActiveTab(data.lastActiveTab, false);
-                    }
+                    if (data.lastActiveTab) setActiveTab(data.lastActiveTab, false);
                     if (data.lastSelectedDate) {
                         selectedDate = data.lastSelectedDate;
                         dateInput.value = selectedDate;
@@ -76,24 +614,26 @@
                     if (typeof data.lastScrollY === 'number' && data.lastScrollY > 0) {
                         setTimeout(() => window.scrollTo({ top: data.lastScrollY, behavior: 'smooth' }), 300);
                     }
-                    showToast('Welcome back! Resumed from your last saved session.', 'info');
+                    showToast('Welcome back! Resumed from where you left off.', 'info');
                 }
             } catch (err) {
                 if (err.code === 'permission-denied') {
                     firestorePermissionBlocked = true;
+                    updateCloudUI();
                 }
             }
         }
 
-        // Migrate any local in-memory entries to Firestore when user logs in
-        async function migrateLocalEntriesToCloud(uid) {
-            if (!db || firestorePermissionBlocked || localInMemoryEntries.length === 0) return;
+        // Migrate any local entries to Cloud when connected
+        async function migrateLocalEntriesToCloud() {
+            const colRef = getEntriesCollectionRef();
+            if (!colRef || localInMemoryEntries.length === 0) return;
+
             const entriesToMigrate = [...localInMemoryEntries];
             try {
-                const logsCollection = collection(db, 'artifacts', appId, 'users', uid, 'entries');
                 for (const item of entriesToMigrate) {
                     const { id, ...cleanData } = item;
-                    await addDoc(logsCollection, {
+                    await addDoc(colRef, {
                         ...cleanData,
                         migratedFromLocal: true,
                         createdAt: serverTimestamp()
@@ -101,26 +641,237 @@
                 }
                 localInMemoryEntries = [];
                 persistLocalStorage();
-                showToast(`Synced ${entriesToMigrate.length} local ${entriesToMigrate.length === 1 ? 'entry' : 'entries'} to Google Cloud!`);
+                showToast(`Synced ${entriesToMigrate.length} local ${entriesToMigrate.length === 1 ? 'entry' : 'entries'} to Cloud!`);
             } catch (err) {
                 if (err.code === 'permission-denied') {
                     firestorePermissionBlocked = true;
+                    updateCloudUI();
                 }
             }
         }
-<!-- ... existing code ... -->
-            try {
-                if (currentUser && db && !firestorePermissionBlocked) {
-                    // CLOUD FIRESTORE SAVE
-                    updateSyncBadge('syncing', 'Saving to Cloud...');
-                    const logsCollection = collection(db, 'artifacts', appId, 'users', currentUser.uid, 'entries');
 
+        // Time Calculation Utilities
+        function timeStringToMinutes(timeStr) {
+            if (!timeStr || !timeStr.includes(':')) return 0;
+            const [h, m] = timeStr.split(':').map(Number);
+            return (h * 60) + m;
+        }
+
+        function minutesTo12Hour(totalMins) {
+            let mins = ((totalMins % 1440) + 1440) % 1440;
+            let h = Math.floor(mins / 60);
+            let m = mins % 60;
+            const ampm = h >= 12 ? 'PM' : 'AM';
+            h = h % 12;
+            if (h === 0) h = 12;
+            return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ampm}`;
+        }
+
+        function formatDuration(totalMins) {
+            const absMins = Math.max(0, Math.round(totalMins));
+            const h = Math.floor(absMins / 60);
+            const m = absMins % 60;
+            return `${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m`;
+        }
+
+        function calculateShiftMetrics(checkInStr, checkOutStr, breakMins) {
+            const inMins = timeStringToMinutes(checkInStr);
+            let outMins = timeStringToMinutes(checkOutStr);
+            if (outMins < inMins) {
+                outMins += 1440;
+            }
+            const grossMins = outMins - inMins;
+            const netWorkedMins = Math.max(0, grossMins - (Number(breakMins) || 0));
+            const targetOutMins = inMins + GOAL_MINUTES + (Number(breakMins) || 0);
+            const isGoalMet = netWorkedMins >= GOAL_MINUTES;
+            const diffMins = netWorkedMins - GOAL_MINUTES;
+
+            return {
+                netWorkedMins,
+                targetCheckoutFormatted: minutesTo12Hour(targetOutMins),
+                isGoalMet,
+                diffMins
+            };
+        }
+
+        // Live Form Preview Update
+        function updateLiveCalculator() {
+            const metrics = calculateShiftMetrics(checkInInput.value, checkOutInput.value, breakInput.value);
+            calcTargetCheckout.textContent = metrics.targetCheckoutFormatted;
+            calcWorkedDuration.textContent = formatDuration(metrics.netWorkedMins);
+
+            const pct = Math.min(100, Math.round((metrics.netWorkedMins / GOAL_MINUTES) * 100));
+            calcProgressBar.style.width = `${pct}%`;
+
+            if (metrics.isGoalMet) {
+                calcProgressBar.className = 'bg-emerald-500 h-2 rounded-full transition-all duration-300';
+                const extra = metrics.diffMins > 0 ? ` (+${formatDuration(metrics.diffMins)} extra)` : '';
+                calcStatusBanner.className = 'flex items-center gap-2 text-xs font-semibold text-emerald-700 pt-0.5';
+                calcStatusBanner.innerHTML = `<span>&#10003; 09:00 Hours Goal Completed${extra}! No Early Leave.</span>`;
+            } else {
+                calcProgressBar.className = 'bg-amber-500 h-2 rounded-full transition-all duration-300';
+                const shortBy = formatDuration(Math.abs(metrics.diffMins));
+                calcStatusBanner.className = 'flex items-center gap-2 text-xs font-semibold text-amber-700 pt-0.5';
+                calcStatusBanner.innerHTML = `<span>&#9888; Early Leave: Short by ${shortBy} to complete 09:00 hours.</span>`;
+            }
+        }
+
+        [checkInInput, checkOutInput, breakInput].forEach(el => {
+            el.addEventListener('input', updateLiveCalculator);
+        });
+
+        document.getElementById('btn-now-checkin').addEventListener('click', () => {
+            const now = new Date();
+            checkInInput.value = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+            updateLiveCalculator();
+        });
+
+        document.getElementById('btn-now-checkout').addEventListener('click', () => {
+            const now = new Date();
+            checkOutInput.value = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+            updateLiveCalculator();
+        });
+
+        dateInput.addEventListener('change', () => {
+            selectedDate = dateInput.value;
+            saveUserLastState();
+        });
+
+        // Cloud Sync ID Modal Handlers
+        const cloudKeyModal = document.getElementById('cloud-key-modal');
+        const inputCloudSyncId = document.getElementById('input-cloud-sync-id');
+
+        function openCloudKeyModal() {
+            inputCloudSyncId.value = activeCloudSyncId;
+            cloudKeyModal.classList.remove('hidden');
+            inputCloudSyncId.focus();
+        }
+
+        btnCloudKey.addEventListener('click', openCloudKeyModal);
+        document.getElementById('btn-banner-link').addEventListener('click', openCloudKeyModal);
+        document.getElementById('btn-close-cloud-modal').addEventListener('click', () => cloudKeyModal.classList.add('hidden'));
+        document.getElementById('btn-cancel-cloud-modal').addEventListener('click', () => cloudKeyModal.classList.add('hidden'));
+
+        document.getElementById('btn-copy-cloud-id').addEventListener('click', () => {
+            const val = inputCloudSyncId.value.trim();
+            if (!val) {
+                showToast('Enter an Email or Cloud Sync ID first.', 'warning');
+                return;
+            }
+            inputCloudSyncId.select();
+            try {
+                document.execCommand('copy');
+                showToast('Cloud Sync ID copied to clipboard!');
+            } catch (e) {
+                showToast('Selected ID — press Ctrl+C to copy.', 'info');
+            }
+        });
+
+        document.getElementById('btn-connect-cloud-id').addEventListener('click', async () => {
+            const rawVal = inputCloudSyncId.value.trim();
+            if (!rawVal) {
+                activeCloudSyncId = '';
+                localStorage.removeItem(CLOUD_SYNC_ID_KEY);
+                cloudKeyModal.classList.add('hidden');
+                updateCloudUI();
+                if (currentUser) subscribeToUserLogs(currentUser.uid);
+                showToast('Cleared Cloud Sync ID.', 'info');
+                return;
+            }
+
+            activeCloudSyncId = rawVal;
+            localStorage.setItem(CLOUD_SYNC_ID_KEY, activeCloudSyncId);
+            cloudKeyModal.classList.add('hidden');
+            updateCloudUI();
+
+            if (currentUser && db && !firestorePermissionBlocked) {
+                subscribeToUserLogs(currentUser.uid);
+                await migrateLocalEntriesToCloud();
+                await restoreUserLastState(currentUser.uid);
+                showToast(`Connected to Cloud Workspace: ${activeCloudSyncId}`);
+            } else {
+                showToast(`Saved Cloud Sync ID: ${activeCloudSyncId}`, 'info');
+            }
+        });
+
+        // Google Sign-In Handler
+        btnGoogleLogin.addEventListener('click', async () => {
+            if (!auth || !isFirebaseConfigured) {
+                openCloudKeyModal();
+                return;
+            }
+            try {
+                const provider = new GoogleAuthProvider();
+                provider.setCustomParameters({ prompt: 'select_account' });
+                await signInWithPopup(auth, provider);
+                showToast('Signed in with Google! Syncing your data...');
+            } catch (err) {
+                if (err.code === 'auth/popup-blocked' || err.code === 'auth/operation-not-supported-in-this-environment' || err.code === 'auth/unauthorized-domain') {
+                    // Fallback to Cloud Sync ID modal seamlessly when running inside a sandboxed preview iframe
+                    showToast('Google popup restricted in preview window — use Cloud Sync ID to sync across devices!', 'info');
+                    openCloudKeyModal();
+                } else if (err.code !== 'auth/popup-closed-by-user') {
+                    try {
+                        const provider = new GoogleAuthProvider();
+                        await signInWithRedirect(auth, provider);
+                    } catch (redirErr) {
+                        openCloudKeyModal();
+                    }
+                }
+            }
+        });
+
+        // Logout Handler
+        btnLogout.addEventListener('click', async () => {
+            if (!auth) return;
+            try {
+                await signOut(auth);
+                await signInAnonymously(auth);
+                showToast('Signed out from Google account.', 'info');
+            } catch (err) {
+                showToast('Could not sign out: ' + err.message, 'error');
+            }
+        });
+
+        // Save or Update Work Entry (With Edit Counter)
+        workForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+
+            const existingId = entryIdInput.value.trim();
+            const dateVal = dateInput.value;
+            const checkInVal = checkInInput.value;
+            const checkOutVal = checkOutInput.value;
+            const breakVal = Number(breakInput.value) || 0;
+            const notesVal = notesInput.value.trim();
+
+            if (!dateVal || !checkInVal || !checkOutVal) {
+                showToast('Please select Date, Check-In, and Check-Out times.', 'warning');
+                return;
+            }
+
+            const metrics = calculateShiftMetrics(checkInVal, checkOutVal, breakVal);
+            const workedMins = metrics.netWorkedMins;
+            const isGoalMet = metrics.isGoalMet;
+            const diffMins = metrics.diffMins;
+            const nowIso = new Date().toLocaleString('en-IN', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+
+            btnSave.disabled = true;
+
+            try {
+                const colRef = getEntriesCollectionRef();
+                if (colRef) {
                     if (existingId && !existingId.startsWith('local-')) {
                         const existingEntry = workEntries.find(item => item.id === existingId);
                         const currentEditCount = existingEntry && typeof existingEntry.editCount === 'number' ? existingEntry.editCount : 0;
                         const newEditCount = currentEditCount + 1;
 
-                        const docRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'entries', existingId);
+                        const docRef = getEntryDocRef(existingId);
                         await updateDoc(docRef, {
                             date: dateVal,
                             checkIn: checkInVal,
@@ -138,7 +889,7 @@
                         showToast(`Entry updated in Cloud! Total edits: ${newEditCount}`);
                         resetFormMode();
                     } else {
-                        await addDoc(logsCollection, {
+                        await addDoc(colRef, {
                             date: dateVal,
                             checkIn: checkInVal,
                             checkOut: checkOutVal,
@@ -157,16 +908,16 @@
                     }
 
                     await saveUserLastState();
-                    updateSyncBadge(currentUser.isAnonymous ? 'cloud-anon' : 'google');
+                    updateCloudUI();
                 } else {
                     throw new Error('use-local-fallback');
                 }
             } catch (error) {
                 if (error.code === 'permission-denied') {
                     firestorePermissionBlocked = true;
-                    updateSyncBadge('offline', 'Local Browser Storage Active');
+                    updateCloudUI();
                 }
-                // IN-MEMORY + LOCALSTORAGE FALLBACK (Works seamlessly without Firestore permission errors)
+
                 if (existingId) {
                     const idx = localInMemoryEntries.findIndex(item => item.id === existingId);
                     if (idx !== -1) {
@@ -213,12 +964,69 @@
                 btnSave.disabled = false;
             }
         });
-<!-- ... existing code ... -->
+
+        // Populate Form for Editing an Entry
+        window.startEditEntry = function(id) {
+            const entry = workEntries.find(item => item.id === id);
+            if (!entry) return;
+
+            entryIdInput.value = entry.id;
+            dateInput.value = entry.date || selectedDate;
+            checkInInput.value = entry.checkIn || '09:30';
+            checkOutInput.value = entry.checkOut || '18:30';
+            breakInput.value = entry.breakMinutes ?? 0;
+            notesInput.value = entry.notes || '';
+
+            const editsSoFar = entry.editCount || 0;
+            formTitle.textContent = 'Edit Saved Entry';
+            formSubtitle.textContent = `Previously edited ${editsSoFar} ${editsSoFar === 1 ? 'time' : 'times'} • Saving will record Edit #${editsSoFar + 1}`;
+            editModeBadge.classList.remove('hidden');
+            btnSaveText.textContent = `Update Entry (Edit #${editsSoFar + 1})`;
+            btnSave.classList.remove('bg-indigo-600', 'hover:bg-indigo-700');
+            btnSave.classList.add('bg-amber-600', 'hover:bg-amber-700');
+            btnCancelEdit.classList.remove('hidden');
+
+            updateLiveCalculator();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        };
+
+        function resetFormMode() {
+            entryIdInput.value = '';
+            formTitle.textContent = 'Log Daily Work Hours';
+            formSubtitle.textContent = 'Flexible shift: Complete 09:00 hrs from any check-in';
+            editModeBadge.classList.add('hidden');
+            btnSaveText.textContent = 'Save Work Entry';
+            btnSave.classList.remove('bg-amber-600', 'hover:bg-amber-700');
+            btnSave.classList.add('bg-indigo-600', 'hover:bg-indigo-700');
+            btnCancelEdit.classList.add('hidden');
+            notesInput.value = '';
+            updateLiveCalculator();
+        }
+
+        function resetFormFieldsOnly() {
+            notesInput.value = '';
+            updateLiveCalculator();
+        }
+
+        btnCancelEdit.addEventListener('click', resetFormMode);
+
+        // Delete Entry Modal Handlers
+        window.promptDeleteEntry = function(id) {
+            entryToDelete = id;
+            document.getElementById('delete-modal').classList.remove('hidden');
+        };
+
+        document.getElementById('btn-cancel-delete').addEventListener('click', () => {
+            entryToDelete = null;
+            document.getElementById('delete-modal').classList.add('hidden');
+        });
+
         document.getElementById('btn-confirm-delete').addEventListener('click', async () => {
             if (!entryToDelete) return;
             try {
-                if (currentUser && db && !firestorePermissionBlocked && !entryToDelete.startsWith('local-')) {
-                    await deleteDoc(doc(db, 'artifacts', appId, 'users', currentUser.uid, 'entries', entryToDelete));
+                const docRef = getEntryDocRef(entryToDelete);
+                if (docRef && !entryToDelete.startsWith('local-')) {
+                    await deleteDoc(docRef);
                 } else {
                     localInMemoryEntries = localInMemoryEntries.filter(e => e.id !== entryToDelete);
                     persistLocalStorage();
@@ -242,10 +1050,159 @@
                 document.getElementById('delete-modal').classList.add('hidden');
             }
         });
-<!-- ... existing code ... -->
-        // Subscribe to Firestore Work Logs for Authenticated User
+
+        // Tabs & Search Filtering
+        function setActiveTab(tabName, shouldPersist = true) {
+            activeTab = tabName;
+            tabButtons.forEach(btn => {
+                if (btn.dataset.tab === tabName) {
+                    btn.className = 'tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition';
+                } else {
+                    btn.className = 'tab-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
+                }
+            });
+            renderLogs();
+            if (shouldPersist) {
+                saveUserLastState();
+            }
+        }
+
+        tabButtons.forEach(btn => {
+            btn.addEventListener('click', () => setActiveTab(btn.dataset.tab, true));
+        });
+
+        searchInput.addEventListener('input', (e) => {
+            searchQuery = e.target.value.toLowerCase().trim();
+            renderLogs();
+        });
+
+        // Update Top KPI Summary Cards
+        function updateDashboardKPIs() {
+            const totalDays = workEntries.length;
+            let goalMetCount = 0;
+            let earlyCount = 0;
+            let totalMins = 0;
+            let totalEdits = 0;
+
+            workEntries.forEach(entry => {
+                const mins = Number(entry.workedMinutes) || 0;
+                totalMins += mins;
+                if (mins >= GOAL_MINUTES) {
+                    goalMetCount++;
+                } else {
+                    earlyCount++;
+                }
+                totalEdits += (Number(entry.editCount) || 0);
+            });
+
+            statTotalDays.textContent = totalDays;
+            statGoalMet.textContent = goalMetCount;
+            statEarlyLeave.textContent = earlyCount;
+            statTotalHours.textContent = formatDuration(totalMins);
+            statTotalEdits.textContent = `${totalEdits} ${totalEdits === 1 ? 'edit' : 'edits'}`;
+        }
+
+        // Escape HTML helper
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        // Render Saved Work Logs List
+        function renderLogs() {
+            const sorted = [...workEntries].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+
+            const filtered = sorted.filter(entry => {
+                const mins = Number(entry.workedMinutes) || 0;
+                const met = mins >= GOAL_MINUTES;
+
+                if (activeTab === 'goal-met' && !met) return false;
+                if (activeTab === 'early' && met) return false;
+
+                if (searchQuery) {
+                    const haystack = `${entry.date || ''} ${entry.notes || ''} ${entry.checkIn || ''} ${entry.checkOut || ''}`.toLowerCase();
+                    if (!haystack.includes(searchQuery)) return false;
+                }
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                logsContainer.innerHTML = `
+                    <div class="p-10 text-center space-y-2">
+                        <p class="text-sm font-semibold text-slate-600">No matching work entries found</p>
+                        <p class="text-xs text-slate-400">Log a new shift on the left or switch filter tabs above.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            logsContainer.innerHTML = filtered.map(entry => {
+                const mins = Number(entry.workedMinutes) || 0;
+                const met = mins >= GOAL_MINUTES;
+                const diff = mins - GOAL_MINUTES;
+                const editCount = Number(entry.editCount) || 0;
+
+                const statusBadge = met
+                    ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">&#10003; 09H Goal Met ${diff > 0 ? `(+${formatDuration(diff)})` : ''}</span>`
+                    : `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">&#9888; Early Leave (-${formatDuration(Math.abs(diff))})</span>`;
+
+                const editCountBadge = editCount > 0
+                    ? `<span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-purple-50 text-purple-700 border border-purple-200" title="${entry.lastEditedDisplay ? 'Last edited: ' + escapeHtml(entry.lastEditedDisplay) : ''}">
+                        <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                        Edited: ${editCount} ${editCount === 1 ? 'time' : 'times'}
+                       </span>`
+                    : `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500">
+                        Edited: 0 times
+                       </span>`;
+
+                const formattedDate = entry.date
+                    ? new Date(entry.date + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' })
+                    : 'Unknown Date';
+
+                return `
+                    <div class="p-4 sm:px-6 hover:bg-slate-50/80 transition flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div class="space-y-1.5">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="text-sm font-bold text-slate-900">${formattedDate}</span>
+                                ${statusBadge}
+                                ${editCountBadge}
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                                <span><strong>In:</strong> ${minutesTo12Hour(timeStringToMinutes(entry.checkIn))}</span>
+                                <span><strong>Out:</strong> ${minutesTo12Hour(timeStringToMinutes(entry.checkOut))}</span>
+                                <span><strong>Break:</strong> ${entry.breakMinutes || 0}m</span>
+                                <span class="font-bold text-indigo-700">Net Worked: ${formatDuration(mins)}</span>
+                            </div>
+
+                            ${entry.notes ? `<p class="text-xs text-slate-500 bg-slate-100/80 rounded-lg px-2.5 py-1.5 inline-block">${escapeHtml(entry.notes)}</p>` : ''}
+                            ${entry.lastEditedDisplay ? `<p class="text-[11px] text-purple-600 font-medium">Last edited on ${escapeHtml(entry.lastEditedDisplay)}</p>` : ''}
+                        </div>
+
+                        <!-- Action Buttons: Edit & Delete -->
+                        <div class="flex items-center gap-2 self-end sm:self-center shrink-0">
+                            <button type="button" onclick="startEditEntry('${entry.id}')" class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-semibold text-xs border border-indigo-200 transition active:scale-95">
+                                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                                <span>Edit</span>
+                            </button>
+                            <button type="button" onclick="promptDeleteEntry('${entry.id}')" class="p-2 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition" title="Delete Entry">
+                                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // Subscribe to Firestore Work Logs
         function subscribeToUserLogs(uid) {
-            if (!db || firestorePermissionBlocked) {
+            const logsRef = getEntriesCollectionRef();
+            if (!logsRef) {
                 workEntries = [...localInMemoryEntries];
                 updateDashboardKPIs();
                 renderLogs();
@@ -253,7 +1210,6 @@
             }
             if (unsubscribeLogs) unsubscribeLogs();
 
-            const logsRef = collection(db, 'artifacts', appId, 'users', uid, 'entries');
             unsubscribeLogs = onSnapshot(logsRef, (snapshot) => {
                 firestorePermissionBlocked = false;
                 workEntries = snapshot.docs.map(doc => ({
@@ -262,8 +1218,8 @@
                 }));
                 updateDashboardKPIs();
                 renderLogs();
+                updateCloudUI();
             }, (error) => {
-                // Gracefully switch to local browser persistence without console errors when sandbox rules block Firestore
                 firestorePermissionBlocked = true;
                 if (unsubscribeLogs) {
                     unsubscribeLogs();
@@ -272,37 +1228,42 @@
                 workEntries = [...localInMemoryEntries];
                 updateDashboardKPIs();
                 renderLogs();
-                updateSyncBadge('offline', 'Local Browser Storage Active');
+                updateCloudUI();
             });
         }
-<!-- ... existing code ... -->
+
+        // Save scroll position smoothly when user stops scrolling
+        let scrollTimeout = null;
+        window.addEventListener('scroll', () => {
+            if (!currentUser && !activeCloudSyncId) return;
+            clearTimeout(scrollTimeout);
+            scrollTimeout = setTimeout(() => {
+                saveUserLastState();
+            }, 800);
+        }, { passive: true });
+
         // Auth Lifecycle & Initialization
         async function initApp() {
-            // Load any existing local entries immediately so UI is responsive
+            updateLiveCalculator();
             workEntries = [...localInMemoryEntries];
             updateDashboardKPIs();
             renderLogs();
+            updateCloudUI();
 
-            // Safety timeout so loading overlay NEVER gets stuck
             const safetyTimer = setTimeout(() => {
                 loadingOverlay.classList.add('hidden');
-            }, 3500);
+            }, 3000);
 
-            if (!auth || !isCloudReady) {
+            if (!auth || !isFirebaseConfigured) {
                 clearTimeout(safetyTimer);
                 loadingOverlay.classList.add('hidden');
-                updateSyncBadge('offline', 'Local Browser Storage Active');
                 return;
             }
 
             try {
-                // Check if returning from signInWithRedirect
                 await getRedirectResult(auth);
-            } catch (redirErr) {
-                // Ignore redirect check errors in sandbox
-            }
+            } catch (redirErr) {}
 
-            // Authenticate BEFORE attaching onAuthStateChanged to prevent premature unauthenticated Firestore reads
             try {
                 if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
                     await signInWithCustomToken(auth, __initial_auth_token);
@@ -312,7 +1273,6 @@
             } catch (err) {
                 clearTimeout(safetyTimer);
                 loadingOverlay.classList.add('hidden');
-                updateSyncBadge('offline', 'Local Browser Storage Active');
             }
 
             onAuthStateChanged(auth, async (user) => {
@@ -322,38 +1282,31 @@
 
                 if (user) {
                     firestorePermissionBlocked = false;
-                    const isAnonymous = user.isAnonymous;
-                    if (isAnonymous) {
+                    if (user.isAnonymous) {
                         btnGoogleLogin.classList.remove('hidden');
                         userProfileBox.classList.add('hidden');
-                        guestBanner.classList.remove('hidden');
-                        updateSyncBadge('cloud-anon', 'Local / Guest Mode');
                     } else {
                         btnGoogleLogin.classList.add('hidden');
                         userProfileBox.classList.remove('hidden');
-                        guestBanner.classList.add('hidden');
                         userNameEl.textContent = user.displayName || 'Google User';
                         userEmailEl.textContent = user.email || 'Synced with Google Cloud';
                         if (user.photoURL) {
                             userAvatarEl.src = user.photoURL;
                         }
-                        updateSyncBadge('google', 'Synced with Google Cloud');
                     }
 
-                    // Subscribe to cloud logs & restore last session state
+                    updateCloudUI();
                     subscribeToUserLogs(user.uid);
-                    await migrateLocalEntriesToCloud(user.uid);
+                    await migrateLocalEntriesToCloud();
                     await restoreUserLastState(user.uid);
                 } else {
                     btnGoogleLogin.classList.remove('hidden');
                     userProfileBox.classList.add('hidden');
-                    guestBanner.classList.remove('hidden');
-                    updateSyncBadge('offline', 'Local Browser Storage Active');
+                    updateCloudUI();
                 }
             });
         }
 
-        // Start App
         initApp();
     </script>
 </body>
