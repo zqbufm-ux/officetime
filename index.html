@@ -1,566 +1,68 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>9-Hour Flexible Work & Time Tracker</title>
-    <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- Google Fonts: Inter -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <!-- Lucide Icons -->
-    <script src="https://unpkg.com/lucide@latest"></script>
-    <style>
-        body {
-            font-family: 'Inter', sans-serif;
-            background-color: #f8fafc;
-        }
-        /* Custom scrollbar for clean look */
-        ::-webkit-scrollbar {
-            width: 6px;
-            height: 6px;
-        }
-        ::-webkit-scrollbar-track {
-            background: #f1f5f9;
-        }
-        ::-webkit-scrollbar-thumb {
-            background: #cbd5e1;
-            border-radius: 9999px;
-        }
-        ::-webkit-scrollbar-thumb:hover {
-            background: #94a3b8;
-        }
-    </style>
-</head>
-<body class="text-slate-800 antialiased min-h-screen flex flex-col">
-
-    <!-- Toast Notification Banner (Replaces alert) -->
-    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
-
-    <!-- Loading Overlay -->
-    <div id="loading-overlay" class="fixed inset-0 bg-white/90 backdrop-blur-sm z-40 flex flex-col items-center justify-center">
-        <div class="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mb-3"></div>
-        <p class="text-sm font-medium text-slate-600" id="loading-text">Connecting to Cloud Storage...</p>
-    </div>
-
-    <!-- Top Navigation Bar -->
-    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
-        <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-            <div class="flex items-center gap-2.5">
-                <div class="bg-indigo-600 text-white p-2 rounded-xl shadow-sm">
-                    <i data-lucide="clock" class="w-5 h-5"></i>
-                </div>
-                <div>
-                    <h1 class="font-bold text-slate-900 text-base sm:text-lg leading-tight">FlexiTrack <span class="text-indigo-600">9H</span></h1>
-                    <p class="text-[11px] text-slate-500 hidden sm:block">Flexible 9-Hour Daily Goal Tracker</p>
-                </div>
-            </div>
-
-            <!-- User Auth Section -->
-            <div id="auth-section" class="flex items-center gap-3">
-                <!-- Logged Out State -->
-                <button id="btn-google-login" class="hidden flex items-center gap-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 font-medium text-sm px-4 py-2 rounded-xl shadow-sm transition active:scale-95">
-                    <svg class="w-4 h-4" viewBox="0 0 24 24">
-                        <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"/>
-                        <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"/>
-                        <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"/>
-                        <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"/>
-                    </svg>
-                    <span>Sign in with Google</span>
-                </button>
-
-                <!-- Logged In State -->
-                <div id="user-profile-box" class="hidden flex items-center gap-3">
-                    <div class="hidden md:flex flex-col text-right">
-                        <span id="user-name" class="text-sm font-semibold text-slate-800">User</span>
-                        <span id="sync-status" class="text-[11px] text-emerald-600 flex items-center justify-end gap-1">
-                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Cloud Synced
-                        </span>
-                    </div>
-                    <img id="user-avatar" src="https://placehold.co/40x40/e2e8f0/475569?text=U" alt="Profile" class="w-9 h-9 rounded-full border border-slate-200 object-cover">
-                    <button id="btn-logout" title="Sign Out" class="p-2 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition">
-                        <i data-lucide="log-out" class="w-4 h-4"></i>
-                    </button>
-                </div>
-            </div>
-        </div>
-    </header>
-
-    <!-- Main Container -->
-    <main class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
-
-        <!-- Guest Notice Banner (Shown if using anonymous fallback or before Google login) -->
-        <div id="guest-banner" class="hidden bg-amber-50 border border-amber-200 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div class="flex items-start gap-3">
-                <i data-lucide="cloud-off" class="w-5 h-5 text-amber-600 shrink-0 mt-0.5"></i>
-                <div>
-                    <h3 class="text-sm font-semibold text-amber-900">Temporary Session Active</h3>
-                    <p class="text-xs text-amber-700 mt-0.5">Sign in with your Google Account to save your data permanently across devices and auto-resume where you left off.</p>
-                </div>
-            </div>
-            <button id="btn-banner-login" class="shrink-0 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-4 py-2 rounded-xl transition shadow-sm">
-                Connect Google Account
-            </button>
-        </div>
-
-        <!-- Top Summary KPI Cards -->
-        <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <!-- Card 1: Today's Progress -->
-            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
-                <div class="flex items-center justify-between">
-                    <span class="text-xs font-medium text-slate-500">Selected Date Progress</span>
-                    <span class="p-1.5 bg-indigo-50 text-indigo-600 rounded-lg"><i data-lucide="target" class="w-4 h-4"></i></span>
-                </div>
-                <div class="mt-3">
-                    <div class="flex items-baseline justify-between">
-                        <h2 id="kpi-today-hours" class="text-xl sm:text-2xl font-bold text-slate-900">0h 0m</h2>
-                        <span id="kpi-today-percent" class="text-xs font-semibold text-indigo-600">0%</span>
-                    </div>
-                    <div class="w-full bg-slate-100 h-2 rounded-full mt-2 overflow-hidden">
-                        <div id="kpi-today-bar" class="bg-indigo-600 h-full rounded-full transition-all duration-500" style="width: 0%"></div>
-                    </div>
-                    <p id="kpi-target-out" class="text-[11px] text-slate-500 mt-1.5">Target Goal: 09h 00m</p>
-                </div>
-            </div>
-
-            <!-- Card 2: Total Hours Logged -->
-            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
-                <div class="flex items-center justify-between">
-                    <span class="text-xs font-medium text-slate-500">Total Hours Logged</span>
-                    <span class="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg"><i data-lucide="hourglass" class="w-4 h-4"></i></span>
-                </div>
-                <div class="mt-3">
-                    <h2 id="kpi-total-hours" class="text-xl sm:text-2xl font-bold text-slate-900">0h 0m</h2>
-                    <p id="kpi-total-days" class="text-xs text-slate-500 mt-1">Across 0 working days</p>
-                </div>
-            </div>
-
-            <!-- Card 3: 9H Goal Met vs Early Leave -->
-            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
-                <div class="flex items-center justify-between">
-                    <span class="text-xs font-medium text-slate-500">9H Goal vs Early Leave</span>
-                    <span class="p-1.5 bg-amber-50 text-amber-600 rounded-lg"><i data-lucide="check-circle-2" class="w-4 h-4"></i></span>
-                </div>
-                <div class="mt-3 flex items-center gap-3">
-                    <div>
-                        <span id="kpi-goal-met" class="text-xl sm:text-2xl font-bold text-emerald-600">0</span>
-                        <p class="text-[11px] text-slate-500">9h Complete</p>
-                    </div>
-                    <div class="h-8 w-px bg-slate-200"></div>
-                    <div>
-                        <span id="kpi-early-leave" class="text-xl sm:text-2xl font-bold text-rose-600">0</span>
-                        <p class="text-[11px] text-slate-500">Jaldi Gaye</p>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Card 4: Total Edits Made -->
-            <div class="bg-white p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
-                <div class="flex items-center justify-between">
-                    <span class="text-xs font-medium text-slate-500">Total Entry Edits</span>
-                    <span class="p-1.5 bg-purple-50 text-purple-600 rounded-lg"><i data-lucide="history" class="w-4 h-4"></i></span>
-                </div>
-                <div class="mt-3">
-                    <h2 id="kpi-total-edits" class="text-xl sm:text-2xl font-bold text-slate-900">0</h2>
-                    <p class="text-xs text-slate-500 mt-1">Tracked modifications</p>
-                </div>
-            </div>
-        </section>
-
-        <!-- Main Grid: Entry Form + Live 9-Hour Calculator -->
-        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            
-            <!-- Left: Time Entry Form (7 cols) -->
-            <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 shadow-sm p-5 sm:p-6">
-                <div class="flex items-center justify-between mb-4">
-                    <div>
-                        <h2 id="form-heading" class="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
-                            <i data-lucide="plus-circle" class="w-5 h-5 text-indigo-600"></i>
-                            <span>Log Daily Work Time</span>
-                        </h2>
-                        <p class="text-xs text-slate-500 mt-0.5">No fixed 8-to-5 rule. Complete 09:00 hours from your check-in time.</p>
-                    </div>
-                    <span id="edit-mode-badge" class="hidden bg-amber-100 text-amber-800 text-xs font-semibold px-2.5 py-1 rounded-full flex items-center gap-1">
-                        <i data-lucide="edit-3" class="w-3 h-3"></i> Editing Entry
-                    </span>
-                </div>
-
-                <form id="work-entry-form" class="space-y-4">
-                    <input type="hidden" id="entry-id" value="">
-
-                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                        <!-- Date -->
-                        <div>
-                            <label for="input-date" class="block text-xs font-semibold text-slate-700 mb-1.5">Work Date</label>
-                            <input type="date" id="input-date" required class="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition">
-                        </div>
-
-                        <!-- Check-In Time -->
-                        <div>
-                            <label for="input-checkin" class="block text-xs font-semibold text-slate-700 mb-1.5">Check-In Time</label>
-                            <div class="flex gap-1.5">
-                                <input type="time" id="input-checkin" required class="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition">
-                                <button type="button" id="btn-now-in" title="Set Current Time" class="px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-medium transition">Now</button>
-                            </div>
-                        </div>
-
-                        <!-- Check-Out Time -->
-                        <div>
-                            <label for="input-checkout" class="block text-xs font-semibold text-slate-700 mb-1.5">Check-Out Time</label>
-                            <div class="flex gap-1.5">
-                                <input type="time" id="input-checkout" required class="w-full px-3 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition">
-                                <button type="button" id="btn-now-out" title="Set Current Time" class="px-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-medium transition">Now</button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Notes -->
-                    <div>
-                        <label for="input-notes" class="block text-xs font-semibold text-slate-700 mb-1.5">Work Notes / Tasks (Optional)</label>
-                        <input type="text" id="input-notes" placeholder="e.g., Client meeting, project deployment, bug fixes..." class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition">
-                    </div>
-
-                    <!-- Form Actions -->
-                    <div class="flex flex-wrap items-center justify-end gap-2.5 pt-2">
-                        <button type="button" id="btn-cancel-edit" class="hidden px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-xl transition">
-                            Cancel Edit
-                        </button>
-                        <button type="submit" id="btn-save-entry" class="w-full sm:w-auto flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold px-6 py-2.5 rounded-xl shadow-sm transition active:scale-95">
-                            <i data-lucide="save" class="w-4 h-4"></i>
-                            <span id="btn-save-text">Save Work Entry</span>
-                        </button>
-                    </div>
-                </form>
-            </div>
-
-            <!-- Right: Live 9-Hour Goal Preview & Calculator (5 cols) -->
-            <div class="lg:col-span-5 bg-gradient-to-br from-slate-900 to-indigo-950 text-white rounded-2xl p-5 sm:p-6 shadow-md flex flex-col justify-between">
-                <div>
-                    <div class="flex items-center justify-between">
-                        <span class="text-xs font-semibold uppercase tracking-wider text-indigo-300">Live 9-Hour Rule Preview</span>
-                        <span class="bg-white/10 text-indigo-200 text-[11px] px-2.5 py-0.5 rounded-full">Goal: 540 Mins</span>
-                    </div>
-
-                    <div class="mt-5 grid grid-cols-2 gap-4">
-                        <div class="bg-white/5 border border-white/10 rounded-xl p-3.5">
-                            <p class="text-xs text-slate-300">Expected 9H Out</p>
-                            <p id="preview-expected-out" class="text-lg sm:text-xl font-bold text-white mt-1">--:-- --</p>
-                            <p class="text-[11px] text-indigo-300 mt-0.5">Check-In + 9 Hrs</p>
-                        </div>
-                        <div class="bg-white/5 border border-white/10 rounded-xl p-3.5">
-                            <p class="text-xs text-slate-300">Calculated Work</p>
-                            <p id="preview-duration" class="text-lg sm:text-xl font-bold text-white mt-1">0h 0m</p>
-                            <p id="preview-diff-text" class="text-[11px] text-slate-300 mt-0.5">Enter times to check</p>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Dynamic Status Box -->
-                <div id="preview-status-box" class="mt-5 bg-white/10 border border-white/15 rounded-xl p-4 flex items-center gap-3">
-                    <div id="preview-status-icon" class="p-2 rounded-lg bg-indigo-500/20 text-indigo-300 shrink-0">
-                        <i data-lucide="info" class="w-5 h-5"></i>
-                    </div>
-                    <div>
-                        <h4 id="preview-status-title" class="text-sm font-semibold text-white">Ready to Calculate</h4>
-                        <p id="preview-status-desc" class="text-xs text-slate-300 mt-0.5">Select Check-In & Check-Out to see if 9 hours are complete.</p>
-                    </div>
-                </div>
-            </div>
-
-        </section>
-
-        <!-- Navigation Tabs & Filter Bar (State Saved in Cloud) -->
-        <section class="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-            <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                
-                <!-- Filter Tabs (Persisted in Firestore as lastActiveTab) -->
-                <div class="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl self-start">
-                    <button data-tab="all" class="tab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition bg-white text-slate-900 shadow-sm">
-                        All Logs
-                    </button>
-                    <button data-tab="completed" class="tab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition text-slate-600 hover:text-slate-900">
-                        9H Met
-                    </button>
-                    <button data-tab="early" class="tab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition text-slate-600 hover:text-slate-900">
-                        Early Leave (Jaldi Gaye)
-                    </button>
-                </div>
-
-                <!-- Search Input -->
-                <div class="relative w-full sm:w-64">
-                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
-                    <input type="text" id="search-logs" placeholder="Search date or notes..." class="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white">
-                </div>
-            </div>
-
-            <!-- Logs List Container -->
-            <div id="logs-container" class="divide-y divide-slate-100">
-                <!-- Empty State -->
-                <div id="empty-logs-state" class="py-12 px-4 text-center">
-                    <div class="w-12 h-12 bg-slate-100 text-slate-400 rounded-2xl flex items-center justify-center mx-auto mb-3">
-                        <i data-lucide="calendar-clock" class="w-6 h-6"></i>
-                    </div>
-                    <h3 class="text-sm font-semibold text-slate-800">No Work Entries Found</h3>
-                    <p class="text-xs text-slate-500 mt-1 max-w-sm mx-auto">Start by logging your Check-In and Check-Out time above. Your entries will sync automatically to the cloud.</p>
-                </div>
-            </div>
-        </section>
-
-    </main>
-
-    <!-- Delete Confirmation Modal (Custom UI instead of confirm()) -->
-    <div id="delete-modal" class="hidden fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl border border-slate-100">
-            <div class="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mb-4">
-                <i data-lucide="trash-2" class="w-5 h-5"></i>
-            </div>
-            <h3 class="text-base font-bold text-slate-900">Delete Work Entry?</h3>
-            <p class="text-xs text-slate-500 mt-1.5">Are you sure you want to remove this entry? This action cannot be undone.</p>
-            <div class="mt-5 flex items-center justify-end gap-2.5">
-                <button id="btn-cancel-delete" class="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl transition">Cancel</button>
-                <button id="btn-confirm-delete" class="px-4 py-2 text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white rounded-xl transition">Delete Entry</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- Firebase & Application Logic -->
-    <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { 
-            getAuth, 
-            GoogleAuthProvider, 
-            signInWithPopup, 
-            signInAnonymously, 
-            signInWithCustomToken,
-            onAuthStateChanged, 
-            signOut 
-        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { 
-            getFirestore, 
-            doc, 
-            setDoc, 
-            getDoc, 
-            addDoc, 
-            updateDoc, 
-            deleteDoc, 
-            collection, 
-            onSnapshot, 
-            serverTimestamp 
-        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-
-        // Initialize Lucide Icons
-        lucide.createIcons();
-
-        // Constants
-        const GOAL_MINUTES = 9 * 60; // 540 minutes (09:00 hours)
-
-        // App State
+<!-- ... existing code ... -->
+        // App State (Includes localStorage fallback when Firestore permissions are restricted)
+        const LOCAL_STORAGE_KEY = 'flexitrack_9h_entries_v1';
+        const LOCAL_STATE_KEY = 'flexitrack_9h_session_v1';
         let currentUser = null;
+        let isCloudReady = false;
+        let firestorePermissionBlocked = false;
         let workEntries = [];
+        let localInMemoryEntries = JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEY) || '[]');
         let activeTab = 'all';
         let selectedDate = new Date().toISOString().split('T')[0];
         let searchQuery = '';
         let entryToDelete = null;
         let unsubscribeLogs = null;
 
-        // Firebase Configuration & Initialization
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'flexitrack-9h-app';
-        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
-
-        let app, auth, db;
-        if (firebaseConfig) {
-            app = initializeApp(firebaseConfig);
-            auth = getAuth(app);
-            db = getFirestore(app);
-        }
-
-        // DOM Elements
-        const loadingOverlay = document.getElementById('loading-overlay');
-        const btnGoogleLogin = document.getElementById('btn-google-login');
-        const btnBannerLogin = document.getElementById('btn-banner-login');
-        const btnLogout = document.getElementById('btn-logout');
-        const userProfileBox = document.getElementById('user-profile-box');
-        const guestBanner = document.getElementById('guest-banner');
-        const userNameEl = document.getElementById('user-name');
-        const userAvatarEl = document.getElementById('user-avatar');
-
-        const form = document.getElementById('work-entry-form');
-        const entryIdInput = document.getElementById('entry-id');
-        const dateInput = document.getElementById('input-date');
-        const checkInInput = document.getElementById('input-checkin');
-        const checkOutInput = document.getElementById('input-checkout');
-        const notesInput = document.getElementById('input-notes');
-        const formHeading = document.getElementById('form-heading');
-        const editModeBadge = document.getElementById('edit-mode-badge');
-        const btnCancelEdit = document.getElementById('btn-cancel-edit');
-        const btnSaveText = document.getElementById('btn-save-text');
-
-        // Set default date
-        dateInput.value = selectedDate;
-
-        // Toast Notification Helper (Never uses alert())
-        function showToast(message, type = 'success') {
-            const container = document.getElementById('toast-container');
-            const toast = document.createElement('div');
-            const bgClass = type === 'error' ? 'bg-rose-600' : (type === 'info' ? 'bg-slate-800' : 'bg-emerald-600');
-            toast.className = `${bgClass} text-white text-xs font-medium px-4 py-3 rounded-xl shadow-lg flex items-center justify-between gap-3 pointer-events-auto transform transition-all duration-300 translate-y-2 opacity-0`;
-            toast.innerHTML = `<span>${message}</span>`;
-            container.appendChild(toast);
-
-            requestAnimationFrame(() => {
-                toast.classList.remove('translate-y-2', 'opacity-0');
-            });
-
-            setTimeout(() => {
-                toast.classList.add('opacity-0', 'translate-y-2');
-                setTimeout(() => toast.remove(), 300);
-            }, 3500);
-        }
-
-        // Time Calculation Utilities
-        function timeToMinutes(timeStr) {
-            if (!timeStr) return null;
-            const [hours, minutes] = timeStr.split(':').map(Number);
-            return hours * 60 + minutes;
-        }
-
-        function minutesToFormatted(totalMins) {
-            const absMins = Math.abs(Math.round(totalMins));
-            const h = Math.floor(absMins / 60);
-            const m = absMins % 60;
-            return `${h}h ${m}m`;
-        }
-
-        function format12Hour(timeStr) {
-            if (!timeStr) return '--:--';
-            const [hStr, mStr] = timeStr.split(':');
-            let h = parseInt(hStr, 10);
-            const ampm = h >= 12 ? 'PM' : 'AM';
-            h = h % 12 || 12;
-            return `${String(h).padStart(2, '0')}:${mStr} ${ampm}`;
-        }
-
-        function calculateExpectedCheckOut(checkInStr) {
-            const inMins = timeToMinutes(checkInStr);
-            if (inMins === null) return '--:-- --';
-            const outMins = (inMins + GOAL_MINUTES) % (24 * 60);
-            const h = Math.floor(outMins / 60);
-            const m = outMins % 60;
-            return format12Hour(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
-        }
-
-        function calculateDuration(checkInStr, checkOutStr) {
-            const inMins = timeToMinutes(checkInStr);
-            const outMins = timeToMinutes(checkOutStr);
-            if (inMins === null || outMins === null) return 0;
-            // Handle overnight shift gracefully if out < in
-            return outMins >= inMins ? (outMins - inMins) : ((24 * 60 - inMins) + outMins);
-        }
-
-        // Live Preview Update Function
-        function updateLivePreview() {
-            const inVal = checkInInput.value;
-            const outVal = checkOutInput.value;
-
-            const expectedOutEl = document.getElementById('preview-expected-out');
-            const durationEl = document.getElementById('preview-duration');
-            const diffTextEl = document.getElementById('preview-diff-text');
-            const statusBox = document.getElementById('preview-status-box');
-            const statusIcon = document.getElementById('preview-status-icon');
-            const statusTitle = document.getElementById('preview-status-title');
-            const statusDesc = document.getElementById('preview-status-desc');
-
-            if (!inVal) {
-                expectedOutEl.textContent = '--:-- --';
-                durationEl.textContent = '0h 0m';
-                diffTextEl.textContent = 'Enter Check-In time';
-                return;
-            }
-
-            expectedOutEl.textContent = calculateExpectedCheckOut(inVal);
-
-            if (!outVal) {
-                durationEl.textContent = 'In Progress';
-                diffTextEl.textContent = `Stay till ${calculateExpectedCheckOut(inVal)} for 9h`;
-                statusBox.className = 'mt-5 bg-indigo-500/20 border border-indigo-400/30 rounded-xl p-4 flex items-center gap-3';
-                statusIcon.className = 'p-2 rounded-lg bg-indigo-500/30 text-indigo-200 shrink-0';
-                statusIcon.innerHTML = '<i data-lucide="clock" class="w-5 h-5"></i>';
-                statusTitle.textContent = '9-Hour Target Set';
-                statusDesc.textContent = `Complete 9 hours by checking out at or after ${calculateExpectedCheckOut(inVal)}.`;
-                lucide.createIcons();
-                return;
-            }
-
-            const workedMins = calculateDuration(inVal, outVal);
-            const diffMins = workedMins - GOAL_MINUTES;
-
-            durationEl.textContent = minutesToFormatted(workedMins);
-
-            if (diffMins >= 0) {
-                // 9 Hours Completed!
-                diffTextEl.textContent = diffMins === 0 ? 'Exact 9h 0m completed' : `+${minutesToFormatted(diffMins)} overtime`;
-                diffTextEl.className = 'text-[11px] text-emerald-300 font-medium mt-0.5';
-                statusBox.className = 'mt-5 bg-emerald-500/20 border border-emerald-400/30 rounded-xl p-4 flex items-center gap-3';
-                statusIcon.className = 'p-2 rounded-lg bg-emerald-500/30 text-emerald-300 shrink-0';
-                statusIcon.innerHTML = '<i data-lucide="check-circle" class="w-5 h-5"></i>';
-                statusTitle.textContent = '09 Hours Goal Completed!';
-                statusDesc.textContent = diffMins > 0 
-                    ? `Great job! You completed 9 hours plus ${minutesToFormatted(diffMins)} extra.`
-                    : `Target achieved! Full 9 hours worked.`;
-            } else {
-                // Early Leave (Jaldi Gaye) - Strictly based on < 9 hours
-                const shortMins = Math.abs(diffMins);
-                diffTextEl.textContent = `${minutesToFormatted(shortMins)} short of 9h`;
-                diffTextEl.className = 'text-[11px] text-amber-300 font-medium mt-0.5';
-                statusBox.className = 'mt-5 bg-amber-500/20 border border-amber-400/30 rounded-xl p-4 flex items-center gap-3';
-                statusIcon.className = 'p-2 rounded-lg bg-amber-500/30 text-amber-300 shrink-0';
-                statusIcon.innerHTML = '<i data-lucide="alert-triangle" class="w-5 h-5"></i>';
-                statusTitle.textContent = `Early Leave (Jaldi Gaye - ${minutesToFormatted(shortMins)} short)`;
-                statusDesc.textContent = `9-hour goal incomplete. You worked ${minutesToFormatted(workedMins)} instead of 9h 0m.`;
-            }
-            lucide.createIcons();
-        }
-
-        // Attach Live Preview Listeners
-        checkInInput.addEventListener('input', updateLivePreview);
-        checkOutInput.addEventListener('input', updateLivePreview);
-
-        // Quick "Now" Buttons
-        function getCurrentTimeStr() {
-            const now = new Date();
-            return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-        }
-
-        document.getElementById('btn-now-in').addEventListener('click', () => {
-            checkInInput.value = getCurrentTimeStr();
-            updateLivePreview();
-        });
-
-        document.getElementById('btn-now-out').addEventListener('click', () => {
-            checkOutInput.value = getCurrentTimeStr();
-            updateLivePreview();
-        });
-
-        // Save User State (Last Active Tab & Selected Date) to Cloud so user resumes right where they left off
-        async function saveUserLastState() {
-            if (!currentUser || !db) return;
+        function persistLocalStorage() {
             try {
-                const stateRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'preferences', 'lastState');
+                localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(localInMemoryEntries));
+            } catch (e) {
+                console.warn('LocalStorage save warning:', e);
+            }
+        }
+<!-- ... existing code ... -->
+        // Save User State (Last Active Tab, Selected Date, Scroll Position) to Cloud & LocalStorage
+        async function saveUserLastState() {
+            const sessionPayload = {
+                lastActiveTab: activeTab,
+                lastSelectedDate: dateInput.value,
+                lastScrollY: window.scrollY || 0
+            };
+            try {
+                localStorage.setItem(LOCAL_STATE_KEY, JSON.stringify(sessionPayload));
+            } catch (e) {}
+
+            if (!currentUser || !db || firestorePermissionBlocked) return;
+            try {
+                const stateRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'state', 'lastSession');
                 await setDoc(stateRef, {
-                    lastActiveTab: activeTab,
-                    lastSelectedDate: dateInput.value,
+                    ...sessionPayload,
                     updatedAt: serverTimestamp()
                 }, { merge: true });
             } catch (err) {
-                console.error("Failed to save user state:", err);
+                if (err.code === 'permission-denied') {
+                    firestorePermissionBlocked = true;
+                }
             }
         }
 
         // Restore User Last State upon Login
         async function restoreUserLastState(uid) {
-            if (!db) return;
+            // First restore from localStorage immediately
             try {
-                const stateRef = doc(db, 'artifacts', appId, 'users', uid, 'preferences', 'lastState');
+                const localSaved = JSON.parse(localStorage.getItem(LOCAL_STATE_KEY) || 'null');
+                if (localSaved) {
+                    if (localSaved.lastActiveTab) setActiveTab(localSaved.lastActiveTab, false);
+                    if (localSaved.lastSelectedDate) {
+                        selectedDate = localSaved.lastSelectedDate;
+                        dateInput.value = selectedDate;
+                    }
+                }
+            } catch (e) {}
+
+            if (!db || firestorePermissionBlocked) return;
+            try {
+                const stateRef = doc(db, 'artifacts', appId, 'users', uid, 'state', 'lastSession');
                 const snap = await getDoc(stateRef);
                 if (snap.exists()) {
                     const data = snap.data();
@@ -571,350 +73,189 @@
                         selectedDate = data.lastSelectedDate;
                         dateInput.value = selectedDate;
                     }
-                    showToast('Welcome back! Resumed from your last session.', 'info');
+                    if (typeof data.lastScrollY === 'number' && data.lastScrollY > 0) {
+                        setTimeout(() => window.scrollTo({ top: data.lastScrollY, behavior: 'smooth' }), 300);
+                    }
+                    showToast('Welcome back! Resumed from your last saved session.', 'info');
                 }
             } catch (err) {
-                console.error("Failed to restore user state:", err);
-            }
-        }
-
-        // Date Change saves state & updates KPI
-        dateInput.addEventListener('change', () => {
-            selectedDate = dateInput.value;
-            saveUserLastState();
-            updateDashboardKPIs();
-        });
-
-        // Tab Switching Logic
-        function setActiveTab(tabName, persist = true) {
-            activeTab = tabName;
-            document.querySelectorAll('.tab-btn').forEach(btn => {
-                if (btn.dataset.tab === tabName) {
-                    btn.className = 'tab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition bg-white text-slate-900 shadow-sm';
-                } else {
-                    btn.className = 'tab-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold transition text-slate-600 hover:text-slate-900';
+                if (err.code === 'permission-denied') {
+                    firestorePermissionBlocked = true;
                 }
-            });
-            renderLogs();
-            if (persist) saveUserLastState();
+            }
         }
 
-        document.querySelectorAll('.tab-btn').forEach(btn => {
-            btn.addEventListener('click', () => setActiveTab(btn.dataset.tab, true));
-        });
-
-        // Search Filter
-        document.getElementById('search-logs').addEventListener('input', (e) => {
-            searchQuery = e.target.value.toLowerCase().trim();
-            renderLogs();
-        });
-
-        // Form Submit: Create or Update Entry (With Edit Counter)
-        form.addEventListener('submit', async (e) => {
-            e.preventDefault();
-            if (!currentUser || !db) {
-                showToast('Please wait for cloud connection.', 'error');
-                return;
-            }
-
-            const dateVal = dateInput.value;
-            const checkInVal = checkInInput.value;
-            const checkOutVal = checkOutInput.value;
-            const notesVal = notesInput.value.trim();
-            const existingId = entryIdInput.value;
-
-            const workedMins = calculateDuration(checkInVal, checkOutVal);
-            const isGoalMet = workedMins >= GOAL_MINUTES;
-            const diffMins = workedMins - GOAL_MINUTES;
-
-            const btnSave = document.getElementById('btn-save-entry');
-            btnSave.disabled = true;
-
+        // Migrate any local in-memory entries to Firestore when user logs in
+        async function migrateLocalEntriesToCloud(uid) {
+            if (!db || firestorePermissionBlocked || localInMemoryEntries.length === 0) return;
+            const entriesToMigrate = [...localInMemoryEntries];
             try {
-                const logsCollection = collection(db, 'artifacts', appId, 'users', currentUser.uid, 'workLogs');
-
-                if (existingId) {
-                    // Updating existing entry -> Increment editCount by 1
-                    const existingEntry = workEntries.find(item => item.id === existingId);
-                    const currentEditCount = existingEntry && typeof existingEntry.editCount === 'number' ? existingEntry.editCount : 0;
-                    const newEditCount = currentEditCount + 1;
-
-                    const docRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'workLogs', existingId);
-                    await updateDoc(docRef, {
-                        date: dateVal,
-                        checkIn: checkInVal,
-                        checkOut: checkOutVal,
-                        notes: notesVal,
-                        workedMinutes: workedMins,
-                        isGoalMet: isGoalMet,
-                        diffMinutes: diffMins,
-                        editCount: newEditCount,
-                        lastEditedAt: serverTimestamp()
+                const logsCollection = collection(db, 'artifacts', appId, 'users', uid, 'entries');
+                for (const item of entriesToMigrate) {
+                    const { id, ...cleanData } = item;
+                    await addDoc(logsCollection, {
+                        ...cleanData,
+                        migratedFromLocal: true,
+                        createdAt: serverTimestamp()
                     });
+                }
+                localInMemoryEntries = [];
+                persistLocalStorage();
+                showToast(`Synced ${entriesToMigrate.length} local ${entriesToMigrate.length === 1 ? 'entry' : 'entries'} to Google Cloud!`);
+            } catch (err) {
+                if (err.code === 'permission-denied') {
+                    firestorePermissionBlocked = true;
+                }
+            }
+        }
+<!-- ... existing code ... -->
+            try {
+                if (currentUser && db && !firestorePermissionBlocked) {
+                    // CLOUD FIRESTORE SAVE
+                    updateSyncBadge('syncing', 'Saving to Cloud...');
+                    const logsCollection = collection(db, 'artifacts', appId, 'users', currentUser.uid, 'entries');
 
-                    showToast(`Entry updated! Total edits on this entry: ${newEditCount}`);
+                    if (existingId && !existingId.startsWith('local-')) {
+                        const existingEntry = workEntries.find(item => item.id === existingId);
+                        const currentEditCount = existingEntry && typeof existingEntry.editCount === 'number' ? existingEntry.editCount : 0;
+                        const newEditCount = currentEditCount + 1;
+
+                        const docRef = doc(db, 'artifacts', appId, 'users', currentUser.uid, 'entries', existingId);
+                        await updateDoc(docRef, {
+                            date: dateVal,
+                            checkIn: checkInVal,
+                            checkOut: checkOutVal,
+                            breakMinutes: breakVal,
+                            notes: notesVal,
+                            workedMinutes: workedMins,
+                            isGoalMet: isGoalMet,
+                            diffMinutes: diffMins,
+                            editCount: newEditCount,
+                            lastEditedDisplay: nowIso,
+                            lastEditedAt: serverTimestamp()
+                        });
+
+                        showToast(`Entry updated in Cloud! Total edits: ${newEditCount}`);
+                        resetFormMode();
+                    } else {
+                        await addDoc(logsCollection, {
+                            date: dateVal,
+                            checkIn: checkInVal,
+                            checkOut: checkOutVal,
+                            breakMinutes: breakVal,
+                            notes: notesVal,
+                            workedMinutes: workedMins,
+                            isGoalMet: isGoalMet,
+                            diffMinutes: diffMins,
+                            editCount: 0,
+                            lastEditedDisplay: null,
+                            createdAt: serverTimestamp()
+                        });
+
+                        showToast('Work entry saved to Cloud!');
+                        resetFormFieldsOnly();
+                    }
+
+                    await saveUserLastState();
+                    updateSyncBadge(currentUser.isAnonymous ? 'cloud-anon' : 'google');
+                } else {
+                    throw new Error('use-local-fallback');
+                }
+            } catch (error) {
+                if (error.code === 'permission-denied') {
+                    firestorePermissionBlocked = true;
+                    updateSyncBadge('offline', 'Local Browser Storage Active');
+                }
+                // IN-MEMORY + LOCALSTORAGE FALLBACK (Works seamlessly without Firestore permission errors)
+                if (existingId) {
+                    const idx = localInMemoryEntries.findIndex(item => item.id === existingId);
+                    if (idx !== -1) {
+                        const newEditCount = (localInMemoryEntries[idx].editCount || 0) + 1;
+                        localInMemoryEntries[idx] = {
+                            ...localInMemoryEntries[idx],
+                            date: dateVal,
+                            checkIn: checkInVal,
+                            checkOut: checkOutVal,
+                            breakMinutes: breakVal,
+                            notes: notesVal,
+                            workedMinutes: workedMins,
+                            isGoalMet: isGoalMet,
+                            diffMinutes: diffMins,
+                            editCount: newEditCount,
+                            lastEditedDisplay: nowIso
+                        };
+                        showToast(`Entry updated! Total edits: ${newEditCount}`);
+                    }
                     resetFormMode();
                 } else {
-                    // Creating new entry -> editCount starts at 0
-                    await addDoc(logsCollection, {
+                    localInMemoryEntries.push({
+                        id: 'local-' + Date.now(),
                         date: dateVal,
                         checkIn: checkInVal,
                         checkOut: checkOutVal,
+                        breakMinutes: breakVal,
                         notes: notesVal,
                         workedMinutes: workedMins,
                         isGoalMet: isGoalMet,
                         diffMinutes: diffMins,
                         editCount: 0,
-                        createdAt: serverTimestamp(),
-                        lastEditedAt: null
+                        lastEditedDisplay: null
                     });
-
-                    showToast('Work entry saved to cloud!');
-                    checkInInput.value = '';
-                    checkOutInput.value = '';
-                    notesInput.value = '';
-                    updateLivePreview();
+                    showToast('Work entry saved!');
+                    resetFormFieldsOnly();
                 }
-
-                await saveUserLastState();
-            } catch (error) {
-                console.error('Save error:', error);
-                showToast('Failed to save entry. Please try again.', 'error');
+                persistLocalStorage();
+                workEntries = [...localInMemoryEntries];
+                saveUserLastState();
+                updateDashboardKPIs();
+                renderLogs();
             } finally {
                 btnSave.disabled = false;
             }
         });
-
-        // Enter Edit Mode for a Saved Entry
-        window.startEditEntry = function(id) {
-            const entry = workEntries.find(item => item.id === id);
-            if (!entry) return;
-
-            entryIdInput.value = entry.id;
-            dateInput.value = entry.date;
-            checkInInput.value = entry.checkIn;
-            checkOutInput.value = entry.checkOut;
-            notesInput.value = entry.notes || '';
-
-            formHeading.innerHTML = `<i data-lucide="edit-3" class="w-5 h-5 text-amber-600"></i><span>Edit Work Entry</span>`;
-            editModeBadge.classList.remove('hidden');
-            btnCancelEdit.classList.remove('hidden');
-            btnSaveText.textContent = 'Update & Increment Edit Count';
-
-            updateLivePreview();
-            lucide.createIcons();
-
-            // Smooth scroll to form on mobile/desktop
-            form.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        };
-
-        // Cancel Edit Mode
-        function resetFormMode() {
-            entryIdInput.value = '';
-            checkInInput.value = '';
-            checkOutInput.value = '';
-            notesInput.value = '';
-
-            formHeading.innerHTML = `<i data-lucide="plus-circle" class="w-5 h-5 text-indigo-600"></i><span>Log Daily Work Time</span>`;
-            editModeBadge.classList.add('hidden');
-            btnCancelEdit.classList.add('hidden');
-            btnSaveText.textContent = 'Save Work Entry';
-
-            updateLivePreview();
-            lucide.createIcons();
-        }
-
-        btnCancelEdit.addEventListener('click', resetFormMode);
-
-        // Delete Entry Modal Handlers
-        window.promptDeleteEntry = function(id) {
-            entryToDelete = id;
-            document.getElementById('delete-modal').classList.remove('hidden');
-        };
-
-        document.getElementById('btn-cancel-delete').addEventListener('click', () => {
-            entryToDelete = null;
-            document.getElementById('delete-modal').classList.add('hidden');
-        });
-
+<!-- ... existing code ... -->
         document.getElementById('btn-confirm-delete').addEventListener('click', async () => {
-            if (!entryToDelete || !currentUser || !db) return;
+            if (!entryToDelete) return;
             try {
-                await deleteDoc(doc(db, 'artifacts', appId, 'users', currentUser.uid, 'workLogs', entryToDelete));
+                if (currentUser && db && !firestorePermissionBlocked && !entryToDelete.startsWith('local-')) {
+                    await deleteDoc(doc(db, 'artifacts', appId, 'users', currentUser.uid, 'entries', entryToDelete));
+                } else {
+                    localInMemoryEntries = localInMemoryEntries.filter(e => e.id !== entryToDelete);
+                    persistLocalStorage();
+                    workEntries = [...localInMemoryEntries];
+                    updateDashboardKPIs();
+                    renderLogs();
+                }
                 showToast('Entry deleted.', 'info');
                 if (entryIdInput.value === entryToDelete) {
                     resetFormMode();
                 }
             } catch (err) {
-                console.error('Delete error:', err);
-                showToast('Could not delete entry.', 'error');
+                localInMemoryEntries = localInMemoryEntries.filter(e => e.id !== entryToDelete);
+                persistLocalStorage();
+                workEntries = [...localInMemoryEntries];
+                updateDashboardKPIs();
+                renderLogs();
+                showToast('Entry deleted.', 'info');
             } finally {
                 entryToDelete = null;
                 document.getElementById('delete-modal').classList.add('hidden');
             }
         });
-
-        // Update Top Summary Dashboard KPIs
-        function updateDashboardKPIs() {
-            // 1. Selected Date Progress
-            const dateEntries = workEntries.filter(e => e.date === selectedDate);
-            const dateTotalMins = dateEntries.reduce((sum, e) => sum + (e.workedMinutes || 0), 0);
-            const percent = Math.min(100, Math.round((dateTotalMins / GOAL_MINUTES) * 100));
-
-            document.getElementById('kpi-today-hours').textContent = minutesToFormatted(dateTotalMins);
-            document.getElementById('kpi-today-percent').textContent = `${percent}%`;
-            document.getElementById('kpi-today-bar').style.width = `${percent}%`;
-            document.getElementById('kpi-today-bar').className = dateTotalMins >= GOAL_MINUTES 
-                ? 'bg-emerald-500 h-full rounded-full transition-all duration-500' 
-                : 'bg-indigo-600 h-full rounded-full transition-all duration-500';
-
-            if (dateEntries.length > 0 && dateTotalMins < GOAL_MINUTES) {
-                const rem = GOAL_MINUTES - dateTotalMins;
-                document.getElementById('kpi-target-out').textContent = `${minutesToFormatted(rem)} remaining for 9h`;
-            } else if (dateTotalMins >= GOAL_MINUTES) {
-                document.getElementById('kpi-target-out').textContent = `9h Goal Achieved!`;
-            } else {
-                document.getElementById('kpi-target-out').textContent = `Target Goal: 09h 00m`;
-            }
-
-            // 2. Total Hours Logged
-            const allMins = workEntries.reduce((sum, e) => sum + (e.workedMinutes || 0), 0);
-            document.getElementById('kpi-total-hours').textContent = minutesToFormatted(allMins);
-            document.getElementById('kpi-total-days').textContent = `Across ${workEntries.length} logged ${workEntries.length === 1 ? 'entry' : 'entries'}`;
-
-            // 3. 9H Goal Met vs Early Leave
-            const metCount = workEntries.filter(e => e.workedMinutes >= GOAL_MINUTES).length;
-            const earlyCount = workEntries.filter(e => e.workedMinutes < GOAL_MINUTES).length;
-            document.getElementById('kpi-goal-met').textContent = metCount;
-            document.getElementById('kpi-early-leave').textContent = earlyCount;
-
-            // 4. Total Edits Made
-            const totalEdits = workEntries.reduce((sum, e) => sum + (e.editCount || 0), 0);
-            document.getElementById('kpi-total-edits').textContent = totalEdits;
-        }
-
-        // Render Logs List
-        function renderLogs() {
-            const container = document.getElementById('logs-container');
-            const emptyState = document.getElementById('empty-logs-state');
-
-            // Sort newest date first in JS memory
-            let filtered = [...workEntries].sort((a, b) => b.date.localeCompare(a.date));
-
-            // Apply Tab Filter
-            if (activeTab === 'completed') {
-                filtered = filtered.filter(e => e.workedMinutes >= GOAL_MINUTES);
-            } else if (activeTab === 'early') {
-                filtered = filtered.filter(e => e.workedMinutes < GOAL_MINUTES);
-            }
-
-            // Apply Search Filter
-            if (searchQuery) {
-                filtered = filtered.filter(e => 
-                    e.date.toLowerCase().includes(searchQuery) || 
-                    (e.notes && e.notes.toLowerCase().includes(searchQuery))
-                );
-            }
-
-            // Clear current items except empty state
-            Array.from(container.children).forEach(child => {
-                if (child.id !== 'empty-logs-state') child.remove();
-            });
-
-            if (filtered.length === 0) {
-                emptyState.classList.remove('hidden');
-                return;
-            }
-
-            emptyState.classList.add('hidden');
-
-            filtered.forEach(entry => {
-                const workedMins = entry.workedMinutes || 0;
-                const isMet = workedMins >= GOAL_MINUTES;
-                const diffMins = workedMins - GOAL_MINUTES;
-                const editCount = entry.editCount || 0;
-
-                // Status Badge Styling (Strictly based on 9-hour completion)
-                let statusBadgeHTML = '';
-                if (isMet) {
-                    const extraText = diffMins > 0 ? ` (+${minutesToFormatted(diffMins)} extra)` : '';
-                    statusBadgeHTML = `
-                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i>
-                            9H Goal Met${extraText}
-                        </span>
-                    `;
-                } else {
-                    const shortMins = Math.abs(diffMins);
-                    statusBadgeHTML = `
-                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-                            <i data-lucide="alert-circle" class="w-3.5 h-3.5"></i>
-                            Jaldi Gaye (${minutesToFormatted(shortMins)} short)
-                        </span>
-                    `;
-                }
-
-                // Edit Counter Badge
-                const editBadgeClass = editCount > 0 
-                    ? 'bg-purple-50 text-purple-700 border-purple-200' 
-                    : 'bg-slate-100 text-slate-600 border-slate-200';
-                const editLabel = editCount === 1 ? 'Edited: 1 time' : `Edited: ${editCount} times`;
-
-                const row = document.createElement('div');
-                row.className = 'p-4 sm:p-5 hover:bg-slate-50/80 transition flex flex-col md:flex-row md:items-center justify-between gap-4';
-
-                row.innerHTML = `
-                    <div class="space-y-1.5">
-                        <div class="flex flex-wrap items-center gap-2.5">
-                            <span class="font-bold text-slate-900 text-sm">${entry.date}</span>
-                            ${statusBadgeHTML}
-                            <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${editBadgeClass}">
-                                <i data-lucide="pencil" class="w-3 h-3"></i>
-                                ${editLabel}
-                            </span>
-                        </div>
-                        
-                        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
-                            <span class="flex items-center gap-1">
-                                <strong class="text-slate-700">In:</strong> ${format12Hour(entry.checkIn)}
-                            </span>
-                            <span class="flex items-center gap-1">
-                                <strong class="text-slate-700">Out:</strong> ${format12Hour(entry.checkOut)}
-                            </span>
-                            <span class="flex items-center gap-1 text-indigo-600 font-semibold">
-                                <i data-lucide="clock" class="w-3.5 h-3.5"></i>
-                                Worked: ${minutesToFormatted(workedMins)}
-                            </span>
-                            <span class="text-slate-400 hidden sm:inline">|</span>
-                            <span class="text-slate-500">9H Target Out was: ${calculateExpectedCheckOut(entry.checkIn)}</span>
-                        </div>
-
-                        ${entry.notes ? `<p class="text-xs text-slate-500 italic pt-0.5">"${entry.notes}"</p>` : ''}
-                    </div>
-
-                    <div class="flex items-center gap-2 self-end md:self-center shrink-0">
-                        <button onclick="startEditEntry('${entry.id}')" class="flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 hover:border-indigo-200 rounded-xl text-xs font-semibold shadow-2xs transition">
-                            <i data-lucide="edit-2" class="w-3.5 h-3.5"></i>
-                            <span>Edit</span>
-                        </button>
-                        <button onclick="promptDeleteEntry('${entry.id}')" title="Delete Entry" class="p-2 bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200 hover:border-rose-200 rounded-xl transition">
-                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                        </button>
-                    </div>
-                `;
-
-                container.appendChild(row);
-            });
-
-            lucide.createIcons();
-        }
-
+<!-- ... existing code ... -->
         // Subscribe to Firestore Work Logs for Authenticated User
         function subscribeToUserLogs(uid) {
+            if (!db || firestorePermissionBlocked) {
+                workEntries = [...localInMemoryEntries];
+                updateDashboardKPIs();
+                renderLogs();
+                return;
+            }
             if (unsubscribeLogs) unsubscribeLogs();
 
-            const logsRef = collection(db, 'artifacts', appId, 'users', uid, 'workLogs');
+            const logsRef = collection(db, 'artifacts', appId, 'users', uid, 'entries');
             unsubscribeLogs = onSnapshot(logsRef, (snapshot) => {
+                firestorePermissionBlocked = false;
                 workEntries = snapshot.docs.map(doc => ({
                     id: doc.id,
                     ...doc.data()
@@ -922,52 +263,46 @@
                 updateDashboardKPIs();
                 renderLogs();
             }, (error) => {
-                console.error("Firestore listener error:", error);
-                showToast("Error syncing data from cloud.", "error");
-            });
-        }
-
-        // Google Sign-In Trigger
-        async function handleGoogleLogin() {
-            if (!auth) return;
-            const provider = new GoogleAuthProvider();
-            try {
-                await signInWithPopup(auth, provider);
-                showToast("Signed in with Google!");
-            } catch (error) {
-                console.error("Google Sign-In error:", error);
-                showToast("Google Sign-In failed or popup blocked.", "error");
-            }
-        }
-
-        btnGoogleLogin.addEventListener('click', handleGoogleLogin);
-        btnBannerLogin.addEventListener('click', handleGoogleLogin);
-
-        // Sign Out Trigger
-        btnLogout.addEventListener('click', async () => {
-            if (!auth) return;
-            try {
-                await signOut(auth);
-                workEntries = [];
+                // Gracefully switch to local browser persistence without console errors when sandbox rules block Firestore
+                firestorePermissionBlocked = true;
+                if (unsubscribeLogs) {
+                    unsubscribeLogs();
+                    unsubscribeLogs = null;
+                }
+                workEntries = [...localInMemoryEntries];
                 updateDashboardKPIs();
                 renderLogs();
-                showToast("Signed out successfully.", "info");
-                // Fall back to anonymous session so app remains usable
-                await signInAnonymously(auth);
-            } catch (error) {
-                console.error("Sign out error:", error);
-            }
-        });
-
+                updateSyncBadge('offline', 'Local Browser Storage Active');
+            });
+        }
+<!-- ... existing code ... -->
         // Auth Lifecycle & Initialization
         async function initApp() {
-            if (!auth) {
+            // Load any existing local entries immediately so UI is responsive
+            workEntries = [...localInMemoryEntries];
+            updateDashboardKPIs();
+            renderLogs();
+
+            // Safety timeout so loading overlay NEVER gets stuck
+            const safetyTimer = setTimeout(() => {
                 loadingOverlay.classList.add('hidden');
-                showToast("Firebase configuration missing.", "error");
+            }, 3500);
+
+            if (!auth || !isCloudReady) {
+                clearTimeout(safetyTimer);
+                loadingOverlay.classList.add('hidden');
+                updateSyncBadge('offline', 'Local Browser Storage Active');
                 return;
             }
 
-            // Authenticate first (Custom Token if provided, else Anonymous until user clicks Google Sign-In)
+            try {
+                // Check if returning from signInWithRedirect
+                await getRedirectResult(auth);
+            } catch (redirErr) {
+                // Ignore redirect check errors in sandbox
+            }
+
+            // Authenticate BEFORE attaching onAuthStateChanged to prevent premature unauthenticated Firestore reads
             try {
                 if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
                     await signInWithCustomToken(auth, __initial_auth_token);
@@ -975,35 +310,45 @@
                     await signInAnonymously(auth);
                 }
             } catch (err) {
-                console.error("Initial auth error:", err);
+                clearTimeout(safetyTimer);
+                loadingOverlay.classList.add('hidden');
+                updateSyncBadge('offline', 'Local Browser Storage Active');
             }
 
             onAuthStateChanged(auth, async (user) => {
+                clearTimeout(safetyTimer);
                 currentUser = user;
                 loadingOverlay.classList.add('hidden');
 
                 if (user) {
+                    firestorePermissionBlocked = false;
                     const isAnonymous = user.isAnonymous;
                     if (isAnonymous) {
                         btnGoogleLogin.classList.remove('hidden');
                         userProfileBox.classList.add('hidden');
                         guestBanner.classList.remove('hidden');
+                        updateSyncBadge('cloud-anon', 'Local / Guest Mode');
                     } else {
                         btnGoogleLogin.classList.add('hidden');
                         userProfileBox.classList.remove('hidden');
                         guestBanner.classList.add('hidden');
-                        userNameEl.textContent = user.displayName || user.email || 'Google User';
+                        userNameEl.textContent = user.displayName || 'Google User';
+                        userEmailEl.textContent = user.email || 'Synced with Google Cloud';
                         if (user.photoURL) {
                             userAvatarEl.src = user.photoURL;
                         }
+                        updateSyncBadge('google', 'Synced with Google Cloud');
                     }
 
-                    // Restore last session state & subscribe to cloud logs
-                    await restoreUserLastState(user.uid);
+                    // Subscribe to cloud logs & restore last session state
                     subscribeToUserLogs(user.uid);
+                    await migrateLocalEntriesToCloud(user.uid);
+                    await restoreUserLastState(user.uid);
                 } else {
                     btnGoogleLogin.classList.remove('hidden');
                     userProfileBox.classList.add('hidden');
+                    guestBanner.classList.remove('hidden');
+                    updateSyncBadge('offline', 'Local Browser Storage Active');
                 }
             });
         }
